@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "adabas-mcp-connector",
+  "version": "0.1.0",
+  "description": "Connect MiniMax Code to authorized ADABAS MCP tools using a local, opt-in configuration.",
+  "license": "Apache-2.0"
+}

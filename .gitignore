@@ -1,0 +1,6 @@
+.env*
+minimax.json
+*.local.json
+*.pem
+*.key
+node_modules/
