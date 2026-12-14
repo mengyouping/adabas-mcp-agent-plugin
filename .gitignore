@@ -4,3 +4,4 @@ minimax.json
 *.pem
 *.key
 node_modules/
+minimax-oauth-session.json*

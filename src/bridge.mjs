@@ -1,20 +1,16 @@
 import {createInterface} from 'node:readline';
-import {homedir} from 'node:os';
-import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {readFile} from 'node:fs/promises';
+import {httpsUrl,isBearer,readLocalConfig,readLocalSession,resolveCredential} from './auth.mjs';
 
 const maxBytes=16*1024*1024;
 const fail=(code,message)=>Object.assign(new Error(message),{publicCode:code});
 export function readConfig(config,envToken) {
-  let url;
-  try { url=new URL(config.url); } catch { throw new Error('Invalid ADABAS HTTPS endpoint'); }
-  if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash) throw new Error('Invalid ADABAS HTTPS endpoint');
+  const url=httpsUrl(config.url);
   const token=envToken||config.token;
-  if(typeof token!=='string'||!/^[A-Za-z0-9._~+/=-]{1,8192}$/.test(token)) throw new Error('Missing or invalid ADABAS credential');
+  if(!isBearer(token)) throw new Error('Missing or invalid ADABAS credential');
   const list=config.allowedTools;
-  if(!Array.isArray(list)||!list.length||list.length>256||list.some(x=>typeof x!=='string'||!/^[A-Za-z0-9_.-]{1,128}$/.test(x))) throw new Error('Set an exact ADABAS tool allowlist');
-  return {url:url.href,token,allowed:new Set(list)};
+  if(list!==undefined&&(!Array.isArray(list)||!list.length||list.length>256||list.some(x=>typeof x!=='string'||!/^[A-Za-z0-9_.-]{1,128}$/.test(x)))) throw new Error('Set an exact ADABAS tool allowlist, or omit it');
+  return {url:url.href,token,allowed:list===undefined?null:new Set(list)};
 }
 async function resultFrom(response,id) {
   if(!response.body)throw fail(-32003,'ADABAS returned no MCP response');
@@ -60,7 +56,7 @@ export function createBridge(config, fetcher=fetch) {
     if(q.method==='notifications/initialized'?hasId:!hasId)return hasId?error(-32600,'Invalid MCP notification'):undefined;
     if(q.method==='initialize'&&ready)return error(-32600,'ADABAS session already initialized');
     if(q.method!=='initialize'&&!ready)return hasId?error(-32002,'ADABAS session is not initialized'):undefined;
-    if(q.method==='tools/call'&&!config.allowed.has(q.params?.name))return error(-32602,'Tool is not in the local ADABAS allowlist');
+    if(q.method==='tools/call'&&config.allowed&&!config.allowed.has(q.params?.name))return error(-32602,'Tool is not in the local ADABAS allowlist');
     try{
       const headers={Authorization:'Bearer '+config.token,'Content-Type':'application/json',Accept:'application/json, text/event-stream'};
       if(protocol)headers['MCP-Protocol-Version']=protocol;
@@ -68,7 +64,7 @@ export function createBridge(config, fetcher=fetch) {
       const params=q.method==='initialize'?{...q.params,capabilities:{}}:q.params;
       const payload={jsonrpc:'2.0',method:q.method,...(hasId?{id}:{}),...(params===undefined?{}:{params})};
       const response=await fetcher(config.url,{method:'POST',headers,body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(30_000)});
-      if(!response.ok){void response.body?.cancel().catch(()=>{});throw fail(-32001,'ADABAS MCP HTTP '+response.status+'; no automatic retry');}
+      if(!response.ok){void response.body?.cancel().catch(()=>{});throw fail(-32001,response.status===401?'ADABAS MCP HTTP 401: login or Token is invalid, expired or revoked':response.status===403?'ADABAS MCP HTTP 403: no current authorization for this operation':'ADABAS MCP HTTP '+response.status+'; no automatic retry');}
       if(!hasId){void response.body?.cancel().catch(()=>{});return undefined;}
       const reply=await resultFrom(response,id);
       if(reply.error)throw fail(-32004,'ADABAS rejected the MCP request; check server permissions and input');
@@ -83,7 +79,7 @@ export function createBridge(config, fetcher=fetch) {
       }
       if(q.method==='tools/list'){
         if(!Array.isArray(result.tools))throw fail(-32003,'Invalid ADABAS tool catalog');
-        const filtered=result.tools.filter(x=>config.allowed.has(x?.name));
+        const filtered=config.allowed?result.tools.filter(x=>config.allowed.has(x?.name)):result.tools;
         return {jsonrpc:'2.0',id,result:{tools:filtered,...(typeof result.nextCursor==='string'?{nextCursor:result.nextCursor}:{})}};
       }
       return {jsonrpc:'2.0',id,result};
@@ -94,9 +90,17 @@ export function createBridge(config, fetcher=fetch) {
 }
 async function main() {
   try {
-    const path=process.env.ADABAS_MCP_CONFIG??join(homedir(),'.adabas-mcp','minimax.json');
-    const config=readConfig(JSON.parse(await readFile(path,'utf8')),process.env.ADABAS_MCP_TOKEN);
-    const handle=createBridge(config);
+    let handle;
+    try {
+      const config=await readLocalConfig();
+      const token=resolveCredential(config,process.env.ADABAS_MCP_TOKEN,await readLocalSession());
+      handle=createBridge(readConfig(config,token));
+    } catch(e) {
+      const known=/^(ADABAS |Cannot read valid local ADABAS|Set a valid ADABAS|Set an ADABAS|Set an exact ADABAS|authMode must)/.test(e.message);
+      const message=known?e.message:'ADABAS configuration is invalid; see README';
+      handle=async q=>Object.hasOwn(q??{},'id')?{jsonrpc:'2.0',id:q.id,error:{code:-32001,message}}:undefined;
+      process.stderr.write(message+'\n');
+    }
     const lines=createInterface({input:process.stdin,crlfDelay:Infinity,terminal:false});
     for await(const line of lines){
       if(!line.trim())continue;

@@ -1,4 +1,8 @@
 {
   "url": "https://mcp.example.invalid/mcp",
-  "allowedTools": ["replace-with-actual-read-only-tool"]
+  "authMode": "oauth",
+  "oauth": {
+    "clientId": "replace-with-registered-public-client-id",
+    "redirectUri": "http://127.0.0.1:42162/callback"
+  }
 }
