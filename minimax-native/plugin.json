@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "adabas-mcp-native",
+  "version": "0.1.0",
+  "description": "Use MiniMax's native remote OAuth transport with the ADABAS MCP gateway. Preview package; live sign-in is not yet verified.",
+  "license": "Apache-2.0"
+}

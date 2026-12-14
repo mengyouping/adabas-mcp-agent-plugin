@@ -33,3 +33,7 @@ node .\src\login.mjs login
 基于 stdio / Streamable HTTP；只转发工具协议消息，不转发密码、Cookie，不自动重试调用或跟随重定向。401 检查网页登录或 Token；403 检查该工具或项目授权。授权工具列表为空与登录失败是不同结果。工具响应会进入 MiniMax 会话，不用它处理未获准发送到该客户端的数据。首版不支持云端任务读取本机配置。
 
 `node --test` 使用虚构凭据与本地测试，不连接生产。另见 [MiniMax Code 兼容指南](https://github.com/MiniMax-AI/MiniMax-Code-Plugins/blob/main/docs/plugin-compatibility.md)。
+
+## 原生远程导入候选
+
+[MiniMax 原生网页登录子包](minimax-native/) 已在远程清单中写入真实公网 MCP 地址，不需要本地配置。其真实 OAuth 登录尚待验收；本目录的本地连接器和旧 Token 用法不变。
